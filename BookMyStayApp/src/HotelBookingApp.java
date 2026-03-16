@@ -1,33 +1,43 @@
 import java.util.*;
 
-class Reservation {
-    String reservationId;
-    String guestName;
-    String roomType;
-
-    Reservation(String id, String guest, String room) {
-        reservationId = id;
-        guestName = guest;
-        roomType = room;
+class InvalidBookingException extends Exception {
+    InvalidBookingException(String message) {
+        super(message);
     }
 }
 
 public class HotelBookingApp {
 
+    static Map<String, Integer> inventory = new HashMap<>();
+
+    static void validateBooking(String roomType) throws InvalidBookingException {
+
+        if (!inventory.containsKey(roomType))
+            throw new InvalidBookingException("Invalid Room Type: " + roomType);
+
+        if (inventory.get(roomType) <= 0)
+            throw new InvalidBookingException("No rooms available for " + roomType);
+    }
+
     public static void main(String[] args) {
 
-        List<Reservation> bookingHistory = new ArrayList<>();
+        inventory.put("Standard", 2);
+        inventory.put("Deluxe", 1);
+        inventory.put("Suite", 0);
 
-        bookingHistory.add(new Reservation("RES101","Alice","Standard"));
-        bookingHistory.add(new Reservation("RES102","Bob","Deluxe"));
-        bookingHistory.add(new Reservation("RES103","Charlie","Suite"));
+        String[] requests = {"Standard", "Suite", "Premium"};
 
-        System.out.println("Booking History Report:");
+        for (String room : requests) {
 
-        for(Reservation r : bookingHistory){
-            System.out.println(r.reservationId + " | " + r.guestName + " | " + r.roomType);
+            try {
+                validateBooking(room);
+
+                inventory.put(room, inventory.get(room) - 1);
+                System.out.println("Booking confirmed for " + room);
+
+            } catch (InvalidBookingException e) {
+                System.out.println("Booking failed: " + e.getMessage());
+            }
         }
-
-        System.out.println("Total Bookings: " + bookingHistory.size());
     }
 }
