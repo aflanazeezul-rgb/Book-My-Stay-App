@@ -1,8 +1,10 @@
+import java.io.*;
 import java.util.*;
-import java.util.concurrent.*;
 
-// Reservation class
-class Reservation {
+// Serializable Reservation class
+class Reservation implements Serializable {
+
+    private static final long serialVersionUID = 1L;
     private String guestName;
     private String roomType;
     private String roomId;
@@ -22,9 +24,10 @@ class Reservation {
     }
 }
 
-// Thread-safe inventory
-class RoomInventory {
+// Serializable RoomInventory class
+class RoomInventory implements Serializable {
 
+    private static final long serialVersionUID = 1L;
     private Map<String, Integer> inventory;
 
     public RoomInventory() {
@@ -34,107 +37,126 @@ class RoomInventory {
         inventory.put("Suite Room", 2);
     }
 
-    // synchronized methods for thread safety
-    public synchronized boolean isAvailable(String roomType) {
+    public boolean isAvailable(String roomType) {
         return inventory.getOrDefault(roomType, 0) > 0;
     }
 
-    public synchronized void decrement(String roomType) {
-        inventory.put(roomType, inventory.get(roomType) - 1);
+    public void decrement(String roomType) {
+        inventory.put(roomType, inventory.getOrDefault(roomType, 0) - 1);
     }
 
-    public synchronized void increment(String roomType) {
+    public void increment(String roomType) {
         inventory.put(roomType, inventory.getOrDefault(roomType, 0) + 1);
     }
 
-    public synchronized void displayInventory() {
+    public void displayInventory() {
         System.out.println("\nCurrent Inventory:");
         for (Map.Entry<String, Integer> entry : inventory.entrySet()) {
             System.out.println(entry.getKey() + " : " + entry.getValue() + " rooms available");
         }
     }
-}
 
-// Booking service with thread-safe allocation
-class BookingService {
-
-    private RoomInventory inventory;
-    private int roomIdCounter = 1;
-    private List<Reservation> confirmedBookings = Collections.synchronizedList(new ArrayList<>());
-
-    public BookingService(RoomInventory inventory) {
-        this.inventory = inventory;
+    public Map<String, Integer> getInventoryMap() {
+        return inventory;
     }
 
-    public Reservation bookRoom(String guestName, String roomType) {
-        synchronized (inventory) { // critical section
-            if (!inventory.isAvailable(roomType)) {
-                System.out.println("Booking failed for " + guestName + ": No availability for " + roomType);
-                return null;
-            }
-            inventory.decrement(roomType);
-            String roomId = roomType.substring(0,1).toUpperCase() + String.format("%03d", roomIdCounter++);
-            Reservation reservation = new Reservation(guestName, roomType, roomId);
-            confirmedBookings.add(reservation);
-            System.out.println("Booking confirmed for " + guestName + " | Room: " + roomType + " | Room ID: " + roomId);
-            return reservation;
+    public void setInventoryMap(Map<String, Integer> map) {
+        inventory = map;
+    }
+}
+
+// BookingHistory class
+class BookingHistory implements Serializable {
+
+    private static final long serialVersionUID = 1L;
+    private List<Reservation> reservations;
+
+    public BookingHistory() {
+        reservations = new ArrayList<>();
+    }
+
+    public void addReservation(Reservation r) {
+        reservations.add(r);
+    }
+
+    public List<Reservation> getReservations() {
+        return reservations;
+    }
+
+    public void displayAllReservations() {
+        System.out.println("\nBooking History:");
+        for (Reservation r : reservations) {
+            r.displayReservation();
+        }
+    }
+}
+
+// Persistence service
+class PersistenceService {
+
+    private static final String FILE_NAME = "booking_data.ser";
+
+    public static void saveData(RoomInventory inventory, BookingHistory history) {
+        try (ObjectOutputStream oos = new ObjectOutputStream(new FileOutputStream(FILE_NAME))) {
+            oos.writeObject(inventory);
+            oos.writeObject(history);
+            System.out.println("System state saved successfully.");
+        } catch (IOException e) {
+            System.out.println("Error saving system state: " + e.getMessage());
         }
     }
 
-    public List<Reservation> getConfirmedBookings() {
-        return new ArrayList<>(confirmedBookings);
+    public static Object[] loadData() {
+        try (ObjectInputStream ois = new ObjectInputStream(new FileInputStream(FILE_NAME))) {
+            RoomInventory inventory = (RoomInventory) ois.readObject();
+            BookingHistory history = (BookingHistory) ois.readObject();
+            System.out.println("System state loaded successfully.");
+            return new Object[]{inventory, history};
+        } catch (FileNotFoundException e) {
+            System.out.println("No previous data found. Starting fresh.");
+        } catch (IOException | ClassNotFoundException e) {
+            System.out.println("Error loading system state: " + e.getMessage());
+        }
+        return null;
     }
 }
 
-// Runnable task for concurrent booking
-class BookingTask implements Runnable {
-
-    private BookingService bookingService;
-    private String guestName;
-    private String roomType;
-
-    public BookingTask(BookingService bookingService, String guestName, String roomType) {
-        this.bookingService = bookingService;
-        this.guestName = guestName;
-        this.roomType = roomType;
-    }
-
-    @Override
-    public void run() {
-        bookingService.bookRoom(guestName, roomType);
-    }
-}
-
-// Main application for Use Case 11
+// Main application
 public class HotelBookingApp {
 
     public static void main(String[] args) {
 
-        RoomInventory inventory = new RoomInventory();
-        BookingService bookingService = new BookingService(inventory);
+        RoomInventory inventory;
+        BookingHistory history;
 
-        // Simulate multiple guests booking concurrently
-        String[] guests = {"Alice", "Bob", "Charlie", "David", "Eve", "Frank", "Grace"};
-        String[] roomTypes = {"Single Room", "Double Room", "Suite Room", "Single Room", "Double Room", "Suite Room", "Single Room"};
-
-        ExecutorService executor = Executors.newFixedThreadPool(5);
-
-        for (int i = 0; i < guests.length; i++) {
-            executor.execute(new BookingTask(bookingService, guests[i], roomTypes[i]));
+        // Attempt to load previous state
+        Object[] loadedData = PersistenceService.loadData();
+        if (loadedData != null) {
+            inventory = (RoomInventory) loadedData[0];
+            history = (BookingHistory) loadedData[1];
+        } else {
+            inventory = new RoomInventory();
+            history = new BookingHistory();
         }
 
-        executor.shutdown();
-        try {
-            executor.awaitTermination(5, TimeUnit.SECONDS);
-        } catch (InterruptedException e) {
-            System.out.println("Booking simulation interrupted.");
+        // Simulate some bookings
+        if (inventory.isAvailable("Single Room")) {
+            Reservation r1 = new Reservation("Alice", "Single Room", "S001");
+            history.addReservation(r1);
+            inventory.decrement("Single Room");
         }
 
+        if (inventory.isAvailable("Double Room")) {
+            Reservation r2 = new Reservation("Bob", "Double Room", "D001");
+            history.addReservation(r2);
+            inventory.decrement("Double Room");
+        }
+
+        // Display current state
         inventory.displayInventory();
+        history.displayAllReservations();
 
-        System.out.println("\nConfirmed Bookings:");
-        for (Reservation r : bookingService.getConfirmedBookings()) {
-            r.displayReservation();
-        }
+        // Persist current state before shutdown
+        PersistenceService.saveData(inventory, history);
     }
 }
